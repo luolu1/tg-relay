@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}黑名单{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">BLACKLIST</div>
+    <h1>黑名单</h1>
+    <div class="muted small">黑名单用户的消息将被静默丢弃。</div>
+  </div>
+  <form class="row" method="get" action="/blacklist">
+    <input type="search" name="q" value="{{ q }}" placeholder="用户 ID 或原因" style="min-width:200px">
+    <button class="ghost" type="submit">搜索</button>
+    {% if q %}<a class="btn ghost sm" href="/blacklist">清空</a>{% endif %}
+  </form>
+</div>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h2>加入黑名单</h2>
+    <form method="post" action="/blacklist/add">
+      <label for="user_id">Telegram 用户 ID</label>
+      <input id="user_id" name="user_id" type="text" inputmode="numeric" required placeholder="例如 123456789">
+      <label for="reason">原因</label>
+      <input id="reason" name="reason" type="text" maxlength="500" placeholder="例如：广告 / 骚扰">
+      <div class="form-actions"><button type="submit">加入黑名单</button></div>
+    </form>
+    <div class="hint">同一用户重复提交时会覆盖原因，不会产生重复记录。</div>
+  </div>
+
+  <div class="card tight">
+    <h2>拦截逻辑</h2>
+    <div class="kv">
+      <span class="k">拦截时机</span><span>任何私聊消息</span>
+      <span class="k">执行动作</span><span>静默丢弃，不提示</span>
+      <span class="k">自动来源</span><span>验证码连续答错、验证前发送广告/链接</span>
+    </div>
+    <div class="alert" style="margin-top:14px">
+      解除拉黑后用户状态回到「待验证」，需重新通过验证码。
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="spread">
+    <h2>名单记录（{{ entries|length }}）</h2>
+    <span class="faint small">最多显示 300 条</span>
+  </div>
+  {% if entries %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>用户 ID</th><th>原因</th><th>添加时间</th><th></th></tr></thead>
+      <tbody>
+      {% for e in entries %}
+        <tr>
+          <td><button type="button" class="btn ghost sm mono" data-copy="{{ e.user_id }}">{{ e.user_id }}</button></td>
+          <td class="break">{{ e.reason or '—' }}</td>
+          <td class="faint nowrap">{{ e.created_at|dt }}</td>
+          <td>
+            <form method="post" action="/blacklist/{{ e.id }}/delete" data-confirm="确定将用户 {{ e.user_id }} 移出黑名单？">
+              <button class="danger sm" type="submit">移除</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{% if q %}没有匹配「{{ q }}」的记录。{% else %}黑名单为空。{% endif %}</div>
+  {% endif %}
+</div>
+{% endblock %}

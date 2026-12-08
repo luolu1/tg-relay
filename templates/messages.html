@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}消息记录{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">MESSAGES</div>
+    <h1>中转消息记录</h1>
+    <div class="muted small">用户 ↔ 管理员的双向消息流水（最多显示 300 条）。</div>
+  </div>
+  <form class="row" method="get" action="/messages">
+    <input type="search" name="q" value="{{ q }}" placeholder="用户 ID" style="min-width:160px">
+    <select name="direction">
+      <option value="">全部方向</option>
+      <option value="in" {% if direction == 'in' %}selected{% endif %}>用户 → 管理员</option>
+      <option value="out" {% if direction == 'out' %}selected{% endif %}>管理员 → 用户</option>
+    </select>
+    <button class="ghost" type="submit">筛选</button>
+    {% if q or direction %}<a class="btn ghost sm" href="/messages">清空</a>{% endif %}
+  </form>
+</div>
+
+<div class="card">
+  {% if messages %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>时间</th><th>方向</th><th>用户</th><th>类型</th><th>内容预览</th></tr></thead>
+      <tbody>
+      {% for m in messages %}
+        <tr>
+          <td class="faint nowrap">{{ m.created_at|dt }}</td>
+          <td>{% if m.direction == 'in' %}<span class="badge">收</span>{% else %}<span class="badge ok">发</span>{% endif %}</td>
+          <td><button type="button" class="btn ghost sm mono" data-copy="{{ m.user_id }}">{{ m.user_id }}</button></td>
+          <td class="mono small">{{ m.msg_type }}</td>
+          <td class="small break">{{ m.preview[:200] }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{% if q or direction %}没有匹配的记录。{% else %}暂无中转消息。{% endif %}</div>
+  {% endif %}
+</div>
+{% endblock %}

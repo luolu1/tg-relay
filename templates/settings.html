@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}设置{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">SETTINGS</div>
+    <h1>运行设置</h1>
+    <div class="muted small">实时生效，保存后立即应用于验证与防广告逻辑（无需重启）。</div>
+  </div>
+  <form method="post" action="/settings/reset" data-confirm="确定恢复全部默认设置？">
+    <button class="ghost sm" type="submit">恢复默认</button>
+  </form>
+</div>
+
+<form method="post" action="/settings">
+<div class="grid cols-2">
+  <div class="card">
+    <h2>验证码</h2>
+    <label for="captcha_length">验证码长度（3-8 位）</label>
+    <input id="captcha_length" name="captcha_length" type="number" min="3" max="8" value="{{ values.captcha_length }}">
+
+    <label for="captcha_timeout_minutes">验证有效期（分钟，超时自动重置重新出题）</label>
+    <input id="captcha_timeout_minutes" name="captcha_timeout_minutes" type="number" min="1" max="1440" value="{{ values.captcha_timeout_minutes }}">
+
+    <label for="captcha_max_attempts">最大错误次数（超过自动拉黑，1-10）</label>
+    <input id="captcha_max_attempts" name="captcha_max_attempts" type="number" min="1" max="10" value="{{ values.captcha_max_attempts }}">
+
+    <label>
+      <input class="check" type="checkbox" name="captcha_case_insensitive" {% if values.captcha_case_insensitive %}checked{% endif %}>
+      大小写不敏感比对
+    </label>
+
+    <label for="captcha_prompt">验证码提示文案（可用 {length} 占位符）</label>
+    <input id="captcha_prompt" name="captcha_prompt" type="text" value="{{ values.captcha_prompt }}">
+  </div>
+
+  <div class="card">
+    <h2>防广告 / 风控</h2>
+    <label>
+      <input class="check" type="checkbox" name="link_block" {% if values.link_block %}checked{% endif %}>
+      验证前发送任何链接 / @用户名 / t.me 即自动拉黑
+    </label>
+    <label>
+      <input class="check" type="checkbox" name="require_username" {% if values.require_username %}checked{% endif %}>
+      要求用户已设置 Telegram 用户名
+    </label>
+    <label for="rate_limit_pending">验证期间最多处理消息数（超出静默忽略，1-50）</label>
+    <input id="rate_limit_pending" name="rate_limit_pending" type="number" min="1" max="50" value="{{ values.rate_limit_pending }}">
+
+    <label>
+      <input class="check" type="checkbox" name="notify_admin_blacklist" {% if values.notify_admin_blacklist %}checked{% endif %}>
+      自动拉黑时通知管理员
+    </label>
+    <label>
+      <input class="check" type="checkbox" name="notify_admin_captcha" {% if values.notify_admin_captcha %}checked{% endif %}>
+      新用户触发验证时通知管理员
+    </label>
+
+    <label for="ad_keywords">广告关键词（每行一个，支持正则）</label>
+    <textarea id="ad_keywords" name="ad_keywords" rows="6" placeholder="每行一个关键词或正则">{{ keywords }}</textarea>
+  </div>
+</div>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h2>文案</h2>
+    <label for="welcome_text">新用户欢迎语（可用 {name} 占位符）</label>
+    <textarea id="welcome_text" name="welcome_text" rows="4">{{ values.welcome_text }}</textarea>
+    <label for="verified_text">验证成功文案</label>
+    <textarea id="verified_text" name="verified_text" rows="2">{{ values.verified_text }}</textarea>
+  </div>
+
+  <div class="card tight">
+    <h2>说明</h2>
+    <div class="kv">
+      <span class="k">机器人命令</span><span>管理员私聊发送 /token 获取面板登录链接</span>
+      <span class="k">回信方式</span><span>管理员回复任意中转消息即回信；回复 /ban /unban /delete 管理</span>
+      <span class="k">配置文件</span><span>bot token、管理员 ID、端口在 config.json 修改（需重启）</span>
+    </div>
+    <div class="alert" style="margin-top:14px">
+      关键词按正则解析，非法正则会在保存时被拒绝；如需字面量匹配请避免正则特殊字符或使用转义。
+    </div>
+  </div>
+</div>
+
+<div class="form-actions" style="margin-top:20px">
+  <button type="submit">保存设置</button>
+</div>
+</form>
+{% endblock %}

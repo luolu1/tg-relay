@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css?v=20261208-1">
+  <title>{% block title %}控制台{% endblock %} · tg-relay</title>
+</head>
+<body>
+  
+  <header class="top">
+    <a class="brand" href="/">
+      <span class="logo">💬</span>
+      <span>tg-relay</span>
+      <span class="tag">TG·RELAY</span>
+    </a>
+    <nav>
+      <a href="/" class="{% if path == '/' %}active{% endif %}">总览</a>
+      <a href="/users" class="{% if path is startingwith('/users') %}active{% endif %}">用户</a>
+      <a href="/blacklist" class="{% if path == '/blacklist' %}active{% endif %}">黑名单</a>
+      <a href="/messages" class="{% if path == '/messages' %}active{% endif %}">消息</a>
+      <a href="/intercepted" class="{% if path == '/intercepted' %}active{% endif %}">拦截</a>
+      <a href="/audit" class="{% if path == '/audit' %}active{% endif %}">审计</a>
+      <a href="/settings" class="{% if path is startingwith('/settings') %}active{% endif %}">设置</a>
+      <form method="post" action="/logout" class="logout-form">
+        <button type="submit" class="ident linklike">退出</button>
+      </form>
+    </nav>
+  </header>
+
+  <main>
+    {% set flash_msg = msg %}
+    {% set flash_err = err %}
+    {% if flash_msg %}
+    <div class="banner ok" role="status">{{ flash_msg }}<span class="faint" data-dismiss style="float:right;cursor:pointer" aria-label="关闭提示">✕</span></div>
+    {% endif %}
+    {% if flash_err %}
+    <div class="banner err" role="alert">{{ flash_err }}<span class="faint" data-dismiss style="float:right;cursor:pointer" aria-label="关闭错误提示">✕</span></div>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="/static/app.js?v=20261208-1"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

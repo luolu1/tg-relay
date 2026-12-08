@@ -1,0 +1,21 @@
+[Unit]
+Description=tg-relay (Rust) Telegram two-way relay bot and web panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/tg-relay
+Environment=RUST_LOG=info
+ExecStart=/opt/tg-relay/tg-relay
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

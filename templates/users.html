@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}用户{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">USERS</div>
+    <h1>用户管理</h1>
+    <div class="muted small">共 {{ count }} 条记录（最多显示 300 条）。</div>
+  </div>
+  <form class="row" method="get" action="/users">
+    <input type="search" name="q" value="{{ q }}" placeholder="用户 ID / 昵称 / 用户名" style="min-width:180px">
+    <select name="status">
+      <option value="">全部状态</option>
+      {% for key, label in status_labels|items %}
+      <option value="{{ key }}" {% if status == key %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button class="ghost" type="submit">筛选</button>
+    {% if q or status %}<a class="btn ghost sm" href="/users">清空</a>{% endif %}
+  </form>
+</div>
+
+<div class="card">
+  {% if users %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>ID</th><th>昵称</th><th>用户名</th><th>状态</th><th>消息数</th><th>最近活跃</th><th>操作</th></tr>
+      </thead>
+      <tbody>
+      {% for u in users %}
+        <tr>
+          <td><button type="button" class="btn ghost sm mono" data-copy="{{ u.id }}">{{ u.id }}</button></td>
+          <td>{{ u.first_name or '—' }}</td>
+          <td class="mono small">{{ u.username or '—' }}</td>
+          <td>
+            {% if u.status == 'verified' %}<span class="badge ok">已验证</span>
+            {% elif u.status == 'blacklisted' %}<span class="badge bad">已拉黑</span>
+            {% else %}<span class="badge">{{ '验证中' if u.verify_token else '待验证' }}</span>{% endif %}
+          </td>
+          <td>{{ u.message_count or 0 }}</td>
+          <td class="faint nowrap">{{ u.last_seen_at|dt }}</td>
+          <td>
+            <div class="row" style="gap:6px;flex-wrap:nowrap">
+              {% if u.status != 'verified' %}
+              <form method="post" action="/users/{{ u.id }}/verify"><button class="sm" type="submit">通过验证</button></form>
+              {% else %}
+              <form method="post" action="/users/{{ u.id }}/unverify"><button class="ghost sm" type="submit">重置验证</button></form>
+              {% endif %}
+              {% if u.status != 'blacklisted' %}
+              <form method="post" action="/users/{{ u.id }}/ban" data-confirm="确定拉黑用户 {{ u.id }}？">
+                <button class="danger sm" type="submit">拉黑</button>
+              </form>
+              {% else %}
+              <form method="post" action="/users/{{ u.id }}/unban">
+                <button class="ghost sm" type="submit">解封</button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{% if q or status %}没有匹配的用户。{% else %}还没有用户联系过机器人。{% endif %}</div>
+  {% endif %}
+</div>
+{% endblock %}

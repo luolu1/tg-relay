@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}总览{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">OVERVIEW</div>
+    <h1>控制台总览</h1>
+    <div class="muted small">用户验证、双向中转与风控情况一览。</div>
+  </div>
+  <div class="row">
+    <a class="btn ghost sm" href="/users">用户列表</a>
+    <a class="btn ghost sm" href="/messages">消息记录</a>
+  </div>
+</div>
+
+<div class="grid cols-4">
+  <div class="stat" style="--c: var(--accent)">
+    <div class="ic">👥</div>
+    <div class="num">{{ users }}</div>
+    <div class="lbl">用户总数</div>
+  </div>
+  <div class="stat" style="--c: var(--accent-2)">
+    <div class="ic">✅</div>
+    <div class="num">{{ verified }}</div>
+    <div class="lbl">已验证用户</div>
+  </div>
+  <div class="stat" style="--c: var(--accent-3)">
+    <div class="ic">⏳</div>
+    <div class="num">{{ pending }}</div>
+    <div class="lbl">待验证用户</div>
+  </div>
+  <div class="stat" style="--c: var(--danger)">
+    <div class="ic">🚫</div>
+    <div class="num">{{ banned }}</div>
+    <div class="lbl">黑名单</div>
+  </div>
+</div>
+
+<div class="grid cols-4" style="margin-top:20px">
+  <div class="stat">
+    <div class="lbl">📨 今日收信</div>
+    <div class="num">{{ today_in }}</div>
+  </div>
+  <div class="stat">
+    <div class="lbl">📤 今日回信</div>
+    <div class="num">{{ today_out }}</div>
+  </div>
+  <div class="stat">
+    <div class="lbl">✅ 今日通过验证</div>
+    <div class="num">{{ today_verified }}</div>
+  </div>
+  <div class="stat">
+    <div class="lbl">🚫 今日拉黑</div>
+    <div class="num">{{ today_bans }}</div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:24px">
+  <h2>累计中转消息：{{ relayed }}</h2>
+  <div class="kv">
+    <span class="k">工作方式</span><span>用户私聊机器人 → 验证码通过 → 消息中转给管理员 → 管理员回复即回信</span>
+    <span class="k">防广告</span><span>验证前关键词/链接自动拉黑、验证码限次、超时重置</span>
+    <span class="k">登录面板</span><span>Telegram 私聊机器人发送 /token 获取一次性登录链接</span>
+  </div>
+</div>
+
+<div class="grid cols-2" style="margin-top:24px">
+  <div class="card">
+    <div class="spread"><h2>最近事件</h2><a class="btn ghost sm" href="/audit">全部</a></div>
+    {% if recent_events %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>时间</th><th>事件</th><th>用户</th><th>详情</th></tr></thead>
+        <tbody>
+        {% for e in recent_events %}
+          <tr>
+            <td class="faint nowrap">{{ e.created_at|dt }}</td>
+            <td><span class="badge">{{ e.event }}</span></td>
+            <td class="mono small">{{ e.user_id or '—' }}</td>
+            <td class="small break">{{ e.detail or '—' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="empty">暂无事件。</div>{% endif %}
+  </div>
+
+  <div class="card">
+    <div class="spread"><h2>最近中转</h2><a class="btn ghost sm" href="/messages">全部</a></div>
+    {% if recent_messages %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>时间</th><th>方向</th><th>用户</th><th>内容</th></tr></thead>
+        <tbody>
+        {% for m in recent_messages %}
+          <tr>
+            <td class="faint nowrap">{{ m.created_at|dt }}</td>
+            <td>{% if m.direction == 'in' %}<span class="badge">收</span>{% else %}<span class="badge ok">发</span>{% endif %}</td>
+            <td class="mono small">{{ m.user_id }}</td>
+            <td class="small break">{{ m.preview[:80] }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="empty">暂无中转消息。</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

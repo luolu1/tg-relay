@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}审计日志{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">AUDIT</div>
+    <h1>审计日志</h1>
+    <div class="muted small">验证、拉黑、设置变更等事件（最多显示 300 条）。</div>
+  </div>
+  <form class="row" method="get" action="/audit">
+    <input type="search" name="q" value="{{ q }}" placeholder="事件 / 用户 ID / 详情" style="min-width:200px">
+    <button class="ghost" type="submit">搜索</button>
+    {% if q %}<a class="btn ghost sm" href="/audit">清空</a>{% endif %}
+  </form>
+</div>
+
+<div class="card">
+  {% if entries %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>时间</th><th>事件</th><th>用户</th><th>详情</th></tr></thead>
+      <tbody>
+      {% for e in entries %}
+        <tr>
+          <td class="faint nowrap">{{ e.created_at|dt }}</td>
+          <td><span class="badge">{{ e.event }}</span></td>
+          <td class="mono small">{{ e.user_id or '—' }}</td>
+          <td class="small break">{{ e.detail or '—' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{% if q %}没有匹配的记录。{% else %}暂无审计日志。{% endif %}</div>
+  {% endif %}
+</div>
+{% endblock %}

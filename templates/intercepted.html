@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}拦截消息{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">INTERCEPTED</div>
+    <h1>拦截消息</h1>
+    <div class="muted small">被封禁用户触发拉黑的消息与拉黑后的后续消息（每用户保留最近 20 条），用于复核是否误封。</div>
+  </div>
+  <form class="row" method="get" action="/intercepted">
+    <input type="search" name="q" value="{{ q }}" placeholder="用户 ID 或内容" style="min-width:200px">
+    <button class="ghost" type="submit">搜索</button>
+    {% if q %}<a class="btn ghost sm" href="/intercepted">清空</a>{% endif %}
+  </form>
+</div>
+
+<div class="card">
+  {% if messages %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>时间</th><th>用户</th><th>来源</th><th>类型</th><th>内容</th><th>操作</th></tr></thead>
+      <tbody>
+      {% for m in messages %}
+        <tr>
+          <td class="faint nowrap">{{ m.created_at|dt }}</td>
+          <td><button type="button" class="btn ghost sm mono" data-copy="{{ m.user_id }}">{{ m.user_id }}</button></td>
+          <td>
+            {% if m.source == 'ad' %}<span class="badge bad">广告拦截</span>
+            {% elif m.source == 'captcha' %}<span class="badge warn">验证码错误</span>
+            {% else %}<span class="badge">拉黑后</span>{% endif %}
+          </td>
+          <td class="mono small">{{ m.msg_type }}</td>
+          <td class="small break">{{ m.content }}</td>
+          <td>
+            <div class="row" style="gap:6px;flex-wrap:nowrap">
+              <a class="btn ghost sm" href="/users?q={{ m.user_id }}">查用户</a>
+              <form method="post" action="/users/{{ m.user_id }}/unban"
+                    data-confirm="确认误封？将解除用户 {{ m.user_id }} 的拉黑（需重新通过验证码）。">
+                <button class="sm" type="submit">误封解封</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{% if q %}没有匹配的拦截记录。{% else %}暂无拦截消息：被封禁用户的消息会出现在这里。{% endif %}</div>
+  {% endif %}
+</div>
+{% endblock %}

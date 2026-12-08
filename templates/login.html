@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css?v=20261208-1">
+  <title>登录 · tg-relay</title>
+</head>
+<body>
+  <div class="login-wrap">
+    <form class="login-card" method="post" action="/login" autocomplete="off">
+      <div class="logo" aria-hidden="true">💬</div>
+      <div class="eyebrow" style="margin-bottom:10px">TG RELAY</div>
+      <h1>tg-relay 管理面板</h1>
+      <p class="sub">请粘贴 Telegram 私聊机器人 /token 命令获取的一次性登录码。</p>
+
+      {% if error %}<div class="banner err">{{ error }}</div>{% endif %}
+
+      <label for="token">控制台 Token</label>
+      <input id="token" name="token" type="password" placeholder="粘贴一次性登录码" required autofocus>
+      <input type="hidden" name="next" value="{{ next_url|default('') }}">
+
+      <button type="submit">进入面板</button>
+      <p class="hint" style="text-align:center;margin-top:16px">
+        登录码短时间内有效且只能使用一次，请勿转发或分享。
+      </p>
+    </form>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
