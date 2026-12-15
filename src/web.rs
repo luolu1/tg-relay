@@ -589,6 +589,7 @@ async fn settings_save(
 
     for key in [
         "captcha_length",
+        "captcha_option_count",
         "captcha_timeout_minutes",
         "captcha_max_attempts",
         "rate_limit_pending",
@@ -633,6 +634,12 @@ async fn settings_save(
     if let Some(length) = length {
         if !(3..=8).contains(&length) {
             return redirect_flash("/settings", "验证码长度需在 3-8 之间");
+        }
+    }
+    let options = updates.get("captcha_option_count").and_then(|v| v.as_i64());
+    if let Some(options) = options {
+        if !(2..=8).contains(&options) {
+            return redirect_flash("/settings", "候选按钮数量需在 2-8 之间");
         }
     }
     let attempts = updates.get("captcha_max_attempts").and_then(|v| v.as_i64());

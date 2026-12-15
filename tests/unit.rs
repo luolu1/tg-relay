@@ -72,6 +72,31 @@ fn captcha_layout_centered_with_margin() {
 }
 
 #[test]
+fn captcha_options_are_deterministic_and_contain_answer() {
+    test_env();
+    use tg_relay::captcha::{captcha_code, captcha_option_matches, captcha_options};
+
+    let token = new_session_token();
+    let length = 5;
+    let options = captcha_options(42, &token, length, 6);
+    assert_eq!(options.len(), 6);
+    let mut unique = options.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 6, "选项不允许重复");
+    let answer = captcha_code(42, &token, length);
+    assert!(options.contains(&answer), "选项必须包含正确答案");
+    assert_eq!(options, captcha_options(42, &token, length, 6), "选项生成必须确定");
+
+    assert!(captcha_option_matches(42, &token, length, &answer, true));
+    assert!(captcha_option_matches(42, &token, length, &answer.to_lowercase(), true));
+    assert!(!captcha_option_matches(42, &token, length, &answer.to_lowercase(), false));
+    let wrong = options.iter().find(|o| **o != answer).unwrap();
+    assert!(!captcha_option_matches(42, &token, length, wrong, true));
+    assert!(!captcha_option_matches(43, &token, length, &answer, true), "换用户答案应不同");
+}
+
+#[test]
 fn sha256_hex_is_stable() {
     test_env();
     assert_eq!(sha256_hex("abc").len(), 64);
@@ -116,9 +141,9 @@ fn db_state_machine_and_settings_and_logins() {
 
     // 验证计次跨换图保留，累计不丢失
     db::upsert_user(&state.db, 888, "Wei", "wei");
-    start_captcha_session(&state.db, 888, "tok", "2099-01-01 00:00:00", true);
+    start_captcha_session(&state.db, 888, "tok", "2099-01-01 00:00:00", true, Some(1));
     assert_eq!(increment_captcha_attempts(&state.db, 888), 1);
-    start_captcha_session(&state.db, 888, "tok2", "2099-01-01 00:00:00", false);
+    start_captcha_session(&state.db, 888, "tok2", "2099-01-01 00:00:00", false, Some(2));
     assert_eq!(get_user(&state.db, 888).unwrap().captcha_attempts, 1);
     assert_eq!(increment_captcha_attempts(&state.db, 888), 2);
     assert_eq!(increment_captcha_attempts(&state.db, 888), 3);

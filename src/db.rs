@@ -109,6 +109,12 @@ pub fn init_schema() {
         "#,
     )
     .expect("初始化数据库表失败");
+
+    // 旧版本数据库补列（幂等：已存在则跳过）
+    let _ = conn.execute(
+        "ALTER TABLE users ADD COLUMN captcha_message_id INTEGER",
+        [],
+    );
 }
 
 pub fn now() -> String {
@@ -133,10 +139,11 @@ pub struct UserRow {
     pub pending_messages: i64,
     pub message_count: i64,
     pub last_seen_at: Option<String>,
+    pub captcha_message_id: Option<i64>,
 }
 
 const USER_COLS: &str = "id, first_name, username, status, verify_token, captcha_attempts, \
-     captcha_expires_at, pending_messages, message_count, last_seen_at";
+     captcha_expires_at, pending_messages, message_count, last_seen_at, captcha_message_id";
 
 impl UserRow {
     fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
@@ -151,6 +158,7 @@ impl UserRow {
             pending_messages: row.get::<_, i64>(7).unwrap_or(0),
             message_count: row.get::<_, i64>(8).unwrap_or(0),
             last_seen_at: row.get(9)?,
+            captcha_message_id: row.get::<_, Option<i64>>(10).ok().flatten(),
         })
     }
 }
@@ -217,14 +225,15 @@ pub fn start_captcha_session(
     token: &str,
     expires_at: &str,
     reset_attempts: bool,
+    captcha_message_id: Option<i64>,
 ) {
     let conn = db.lock();
     let _ = conn.execute(
         "UPDATE users SET verify_token = ?2, captcha_expires_at = ?3,
                 captcha_attempts = CASE WHEN ?4 = 1 THEN 0 ELSE captcha_attempts END,
-                pending_messages = 0
+                pending_messages = 0, captcha_message_id = ?5
          WHERE id = ?1",
-        rusqlite::params![user_id, token, expires_at, reset_attempts as i64],
+        rusqlite::params![user_id, token, expires_at, reset_attempts as i64, captcha_message_id],
     );
 }
 
@@ -630,6 +639,7 @@ pub fn consume_panel_login(db: &Db, token_hash: &str) -> bool {
 pub fn settings_defaults() -> serde_json::Value {
     serde_json::json!({
         "captcha_length": 5,
+        "captcha_option_count": 6,
         "captcha_timeout_minutes": 10,
         "captcha_max_attempts": 3,
         "captcha_case_insensitive": true,
@@ -642,7 +652,7 @@ pub fn settings_defaults() -> serde_json::Value {
         "notify_admin_blacklist": true,
         "notify_admin_captcha": false,
         "require_username": false,
-        "captcha_prompt": "🚫 为防止广告机器人骚扰，请输入图片中的验证码（{length} 位字符）",
+        "captcha_prompt": "🚫 为防止广告机器人骚扰，请识别图片中的 {length} 位字符，并点击下方对应的按钮完成验证",
         "verified_text": "✅ 验证成功，现在可以和管理员正常对话了",
         "welcome_text": "你好 {name}！\n我是客服机器人，发送任意消息开始对话。\n首次联系需要先通过人机验证。"
     })

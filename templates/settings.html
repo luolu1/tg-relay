@@ -19,6 +19,9 @@
     <label for="captcha_length">验证码长度（3-8 位）</label>
     <input id="captcha_length" name="captcha_length" type="number" min="3" max="8" value="{{ values.captcha_length }}">
 
+    <label for="captcha_option_count">按钮候选数量（含正确答案，2-8 个）</label>
+    <input id="captcha_option_count" name="captcha_option_count" type="number" min="2" max="8" value="{{ values.captcha_option_count }}">
+
     <label for="captcha_timeout_minutes">验证有效期（分钟，超时自动重置重新出题）</label>
     <input id="captcha_timeout_minutes" name="captcha_timeout_minutes" type="number" min="1" max="1440" value="{{ values.captcha_timeout_minutes }}">
 

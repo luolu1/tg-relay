@@ -2769,6 +2769,7 @@ dependencies = [
  "axum",
  "chrono",
  "dotenvy",
+ "dptree",
  "hmac",
  "image",
  "imageproc",

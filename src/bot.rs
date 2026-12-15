@@ -2,11 +2,14 @@ use std::sync::Arc;
 
 use teloxide::prelude::*;
 use teloxide::types::{
-    InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Message, ParseMode,
+    CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Message, ParseMode,
 };
 use tracing::{error, info};
 
-use crate::captcha::{captcha_code, new_session_token, render_captcha, sha256_hex};
+use crate::captcha::{
+    captcha_code, captcha_option_matches, captcha_options, new_session_token, render_captcha,
+    sha256_hex,
+};
 use crate::config::config;
 use crate::db;
 use crate::settings_ext::SettingsExt;
@@ -202,12 +205,14 @@ fn resolve_reply_target(state: &Arc<State>, msg: &Message) -> Option<i64> {
 pub async fn issue_captcha(
     bot: &Bot,
     state: &Arc<State>,
-    msg: &Message,
+    chat_id: ChatId,
     user_id: i64,
+    display_name: &str,
     reset_attempts: bool,
 ) {
     let settings = db::get_settings(&state.db);
     let length = settings.u64("captcha_length", 5).clamp(3, 8) as usize;
+    let option_count = settings.u64("captcha_option_count", 6).clamp(2, 8) as usize;
     let timeout = settings.i64("captcha_timeout_minutes", 10).clamp(1, 1440);
     let token = new_session_token();
     let code = captcha_code(user_id, &token, length);
@@ -215,28 +220,47 @@ pub async fn issue_captcha(
     let prompt = settings
         .str("captcha_prompt")
         .replacen("{length}", &length.to_string(), 1);
+    let keyboard = captcha_keyboard(&token, captcha_options(user_id, &token, length, option_count));
 
-    if let Err(err) = bot
-        .send_photo(msg.chat.id, InputFile::memory(png).file_name("captcha.png"))
+    // 旧图的按钮先行失效，避免误点旧图被计次
+    if let Some(old_message_id) = db::get_user(&state.db, user_id).and_then(|u| u.captcha_message_id) {
+        let _ = bot
+            .edit_message_reply_markup(chat_id, teloxide::types::MessageId(old_message_id as i32))
+            .await;
+    }
+
+    let sent = match bot
+        .send_photo(chat_id, InputFile::memory(png).file_name("captcha.png"))
         .caption(prompt)
+        .reply_markup(keyboard)
         .await
     {
-        error!("发送验证码失败: {err}");
-        return;
-    }
+        Ok(sent) => sent,
+        Err(err) => {
+            error!("发送验证码失败: {err}");
+            return;
+        }
+    };
 
     let expires = (chrono::Utc::now() + chrono::Duration::minutes(timeout))
         .naive_utc()
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
-    db::upsert_user(&state.db, user_id, &display_name(msg), "");
-    db::start_captcha_session(&state.db, user_id, &token, &expires, reset_attempts);
+    db::upsert_user(&state.db, user_id, display_name, "");
+    db::start_captcha_session(
+        &state.db,
+        user_id,
+        &token,
+        &expires,
+        reset_attempts,
+        Some(sent.id.0 as i64),
+    );
     if settings.flag("notify_admin_captcha") {
         for admin_id in &config().admin_ids {
             let _ = bot
                 .send_message(
                     ChatId(*admin_id),
-                    format!("🤖 新用户触发验证：{user_id} ({})", display_name(msg)),
+                    format!("🤖 新用户触发验证：{user_id} ({display_name})"),
                 )
                 .await;
         }
@@ -244,45 +268,120 @@ pub async fn issue_captcha(
     db::audit(&state.db, "captcha_issued", Some(user_id), "");
 }
 
-async fn check_captcha(bot: &Bot, state: &Arc<State>, msg: &Message, user_id: i64, token: &str) {
-    let settings = db::get_settings(&state.db);
-    let max_attempts = settings.i64("captcha_max_attempts", 3).clamp(1, 10);
-    let case_insensitive = settings.flag("captcha_case_insensitive");
-    let length = settings.u64("captcha_length", 5).clamp(3, 8) as usize;
+/// 按钮回调数据带会话指纹（token 前缀），旧图按钮点击会被识别为过期而不是计次。
+fn captcha_keyboard(token: &str, options: Vec<String>) -> InlineKeyboardMarkup {
+    let fingerprint: String = token.chars().take(4).collect();
+    let mut rows: Vec<Vec<InlineKeyboardButton>> = Vec::new();
+    for chunk in options.chunks(2) {
+        rows.push(
+            chunk
+                .iter()
+                .map(|option| {
+                    InlineKeyboardButton::callback(option.clone(), format!("cap:{fingerprint}:{option}"))
+                })
+                .collect(),
+        );
+    }
+    InlineKeyboardMarkup::new(rows)
+}
 
-    let expected = captcha_code(user_id, token, length);
-    let answer = msg_text(msg).trim().to_string();
-    let matches = if case_insensitive {
-        answer.eq_ignore_ascii_case(&expected)
-    } else {
-        answer == expected
+/// 处理验证码按钮点击：正确即通过；错误计次并自动换图；旧图按钮不计次。
+async fn handle_captcha_callback(bot: &Bot, state: &Arc<State>, query: CallbackQuery) {
+    let user_id = query.from.id.0 as i64;
+    let data = query.data.clone().unwrap_or_default();
+    async fn answer(bot: &Bot, id: String, text: String, alert: bool) {
+        let _ = bot.answer_callback_query(id).text(text).show_alert(alert).await;
+    }
+
+    let Some(rest) = data.strip_prefix("cap:") else {
+        answer(bot, query.id.clone(), "无效操作".into(), false).await;
+        return;
+    };
+    let (fingerprint, choice) = match rest.split_once(':') {
+        Some(parts) => parts,
+        None => {
+            answer(bot, query.id.clone(), "无效操作".into(), false).await;
+            return;
+        }
     };
 
-    if matches {
+    let Some(user) = db::get_user(&state.db, user_id) else {
+        answer(bot, query.id.clone(), "请先发送任意消息开始验证".into(), false).await;
+        return;
+    };
+    if user.status == "blacklisted" {
+        answer(bot, query.id.clone(), "无权限".into(), false).await;
+        return;
+    }
+    if user.status == "verified" {
+        answer(bot, query.id.clone(), "✅ 你已通过验证".into(), false).await;
+        return;
+    }
+    let token = user.verify_token.clone();
+    let expired = token.is_empty()
+        || user
+            .captcha_expires_at
+            .as_deref()
+            .map(|expires: &str| expires <= db::now().as_str())
+            .unwrap_or(true);
+    if expired {
+        answer(
+            bot,
+            query.id.clone(),
+            "⏳ 验证已过期，请发送任意消息重新获取验证码".into(),
+            false,
+        )
+        .await;
+        return;
+    }
+
+    let settings = db::get_settings(&state.db);
+    let length = settings.u64("captcha_length", 5).clamp(3, 8) as usize;
+    let case_insensitive = settings.flag("captcha_case_insensitive");
+
+    // 会话指纹不匹配 → 点击的是旧图按钮，提示但不计次
+    if !token.starts_with(fingerprint) {
+        answer(
+            bot,
+            query.id.clone(),
+            "该验证码已过期，请查看最新图片".into(),
+            false,
+        )
+        .await;
+        return;
+    }
+
+    if captcha_option_matches(user_id, &token, length, choice, case_insensitive) {
         db::set_user_status(&state.db, user_id, "verified");
         db::clear_captcha_session(&state.db, user_id);
         db::audit(&state.db, "verified", Some(user_id), "");
+        answer(bot, query.id.clone(), "✅ 验证成功".into(), false).await;
         let _ = bot
-            .send_message(msg.chat.id, settings.str("verified_text"))
+            .send_message(ChatId(user_id), settings.str("verified_text"))
             .await;
         return;
     }
 
+    let max_attempts = settings.i64("captcha_max_attempts", 3).clamp(1, 10);
     let attempts = db::increment_captcha_attempts(&state.db, user_id);
     if attempts >= max_attempts {
-        let reason = format!("验证码连续错误 {attempts} 次");
+        let reason = format!("验证码连续点击错误 {attempts} 次");
         db::add_blocked_message(
             &state.db,
             user_id,
             "text",
-            &format!("[验证码输入] {answer}"),
+            &format!("[验证码点选] {choice}"),
             "captcha",
         );
         db::blacklist_user(&state.db, user_id, &reason, None);
         db::audit(&state.db, "auto_blacklist_captcha", Some(user_id), &reason);
-        let _ = bot
-            .send_message(msg.chat.id, "❌ 验证失败次数过多，已加入黑名单")
-            .await;
+        answer(
+            bot,
+            query.id.clone(),
+            "❌ 验证失败次数过多，已加入黑名单".into(),
+            true,
+        )
+        .await;
         if settings.flag("notify_admin_blacklist") {
             let name = db::get_user(&state.db, user_id)
                 .map(|u| u.first_name)
@@ -291,7 +390,9 @@ async fn check_captcha(bot: &Bot, state: &Arc<State>, msg: &Message, user_id: i6
                 let _ = bot
                     .send_message(
                         ChatId(*admin_id),
-                        format!("🚫 用户 {user_id} ({name}) 验证码连续错误 {attempts} 次，已自动拉黑"),
+                        format!(
+                            "🚫 用户 {user_id} ({name}) 验证码连续点错 {attempts} 次，已自动拉黑"
+                        ),
                     )
                     .await;
             }
@@ -299,13 +400,17 @@ async fn check_captcha(bot: &Bot, state: &Arc<State>, msg: &Message, user_id: i6
         return;
     }
 
-    let _ = bot
-        .send_message(
-            msg.chat.id,
-            format!("❌ 验证码错误（{attempts}/{max_attempts}，超过将被拉黑），已换一张新图，请重新输入"),
-        )
-        .await;
-    issue_captcha(bot, state, msg, user_id, false).await;
+    answer(
+        bot,
+        query.id.clone(),
+        format!("❌ 选择错误（{attempts}/{max_attempts}），已换一张新图"),
+        true,
+    )
+    .await;
+    let name = db::get_user(&state.db, user_id)
+        .map(|u| u.first_name)
+        .unwrap_or_default();
+    issue_captcha(bot, state, ChatId(user_id), user_id, &name, false).await;
 }
 
 // ---------------------------------------------------------------------------
@@ -360,7 +465,7 @@ async fn cmd_start(bot: &Bot, state: &Arc<State>, msg: &Message) {
                 return;
             }
             let _ = bot.send_message(msg.chat.id, welcome).await;
-            issue_captcha(bot, state, msg, user_id, true).await;
+            issue_captcha(bot, state, msg.chat.id, user_id, &display_name(msg), true).await;
         }
     }
 }
@@ -598,24 +703,23 @@ async fn handle_user_message(bot: &Bot, state: &Arc<State>, msg: &Message) {
             .map(|expires: &str| expires <= db::now().as_str())
             .unwrap_or(true);
         if expired {
-            issue_captcha(bot, state, msg, user_id, true).await;
+            issue_captcha(bot, state, msg.chat.id, user_id, &display_name(msg), true).await;
             return;
         }
-        if msg.text().is_some() {
-            check_captcha(bot, state, msg, user_id, &user.verify_token).await;
-        } else {
-            let count = db::increment_pending_messages(&state.db, user_id);
-            let limit = settings.i64("rate_limit_pending", 5).clamp(1, 50);
-            if count <= limit {
-                let _ = bot
-                    .send_message(msg.chat.id, "⚠️ 请输入图片中的文字验证码（发送文字消息）")
-                    .await;
-            }
+        let count = db::increment_pending_messages(&state.db, user_id);
+        let limit = settings.i64("rate_limit_pending", 5).clamp(1, 50);
+        if count <= limit {
+            let _ = bot
+                .send_message(
+                    msg.chat.id,
+                    "⚠️ 请识别图片中的字符，并点击图片下方对应的按钮完成验证。",
+                )
+                .await;
         }
         return;
     }
 
-    issue_captcha(bot, state, msg, user_id, true).await;
+    issue_captcha(bot, state, msg.chat.id, user_id, &display_name(msg), true).await;
 }
 
 // ---------------------------------------------------------------------------
@@ -626,7 +730,7 @@ pub async fn run_bot(state: Arc<State>) {
     let bot = Bot::new(config().bot_token.clone());
 
     let handler_state = state.clone();
-    let handler = teloxide::prelude::Update::filter_message().endpoint(
+    let message_handler = teloxide::prelude::Update::filter_message().endpoint(
         move |bot: Bot, msg: Message| {
             let state = handler_state.clone();
             async move {
@@ -661,6 +765,26 @@ pub async fn run_bot(state: Arc<State>) {
             }
         },
     );
+
+    let callback_state = state.clone();
+    let callback_handler =
+        teloxide::prelude::Update::filter_callback_query().endpoint(
+            move |bot: Bot, query: CallbackQuery| {
+                let state = callback_state.clone();
+                async move {
+                    if !query.data.as_deref().unwrap_or_default().starts_with("cap:") {
+                        let _ = bot.answer_callback_query(query.id.clone()).await;
+                        return respond(());
+                    }
+                    handle_captcha_callback(&bot, &state, query).await;
+                    respond(())
+                }
+            },
+        );
+
+    let handler = dptree::entry()
+        .branch(message_handler)
+        .branch(callback_handler);
 
     let mut dispatcher = Dispatcher::builder(bot, handler)
         .enable_ctrlc_handler()

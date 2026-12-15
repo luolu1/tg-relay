@@ -7,6 +7,7 @@ description = "Telegram two-way relay bot with web admin panel"
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
 teloxide = { version = "0.15", features = ["ctrlc_handler"] }
+dptree = "0.3"
 axum = "0.8"
 tower-http = { version = "0.6", features = ["fs"] }
 rusqlite = { version = "0.32", features = ["bundled"] }

@@ -30,15 +30,60 @@ fn load_font() -> Option<ab_glyph::FontArc> {
     None
 }
 
-/// 验证码答案：HMAC(user_id + 会话令牌) 派生，重启不失效、数据库不存明文。
-pub fn captcha_code(user_id: i64, token: &str, length: usize) -> String {
+fn digest(user_id: i64, token: &str, label: &str) -> [u8; 32] {
     let secret = config().session_secret.as_bytes();
     let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("HMAC 接受任意长度密钥");
-    mac.update(format!("captcha:{user_id}:{token}").as_bytes());
-    let digest = mac.finalize().into_bytes();
+    mac.update(format!("{label}:{user_id}:{token}").as_bytes());
+    mac.finalize().into_bytes().into()
+}
+
+fn code_from(digest: &[u8], length: usize) -> String {
     (0..length)
         .map(|i| CHARSET[(digest[i] % CHARSET.len() as u8) as usize] as char)
         .collect()
+}
+
+/// 验证码答案：HMAC(user_id + 会话令牌) 派生，重启不失效、数据库不存明文。
+pub fn captcha_code(user_id: i64, token: &str, length: usize) -> String {
+    code_from(&digest(user_id, token, "captcha"), length)
+}
+
+/// 按钮候选码：正确答案 + HMAC 派生的干扰项，顺序同样由 HMAC 决定。
+pub fn captcha_options(user_id: i64, token: &str, length: usize, count: usize) -> Vec<String> {
+    use rand::seq::SliceRandom;
+    use rand::SeedableRng;
+
+    let count = count.clamp(2, 8);
+    let mut options = vec![captcha_code(user_id, token, length)];
+    let mut index = 0;
+    while options.len() < count {
+        let option = code_from(&digest(user_id, token, &format!("captcha-option:{index}")), length);
+        if !options.contains(&option) {
+            options.push(option);
+        }
+        index += 1;
+    }
+    let seed = digest(user_id, token, "captcha-order");
+    let mut rng = rand::rngs::StdRng::from_seed(seed);
+    options.shuffle(&mut rng);
+    options
+}
+
+/// 用户点选的选项是否与当前会话答案一致。
+pub fn captcha_option_matches(
+    user_id: i64,
+    token: &str,
+    length: usize,
+    choice: &str,
+    case_insensitive: bool,
+) -> bool {
+    let expected = captcha_code(user_id, token, length);
+    let choice = choice.trim();
+    if case_insensitive {
+        choice.eq_ignore_ascii_case(&expected)
+    } else {
+        choice == expected
+    }
 }
 
 pub fn new_session_token() -> String {
